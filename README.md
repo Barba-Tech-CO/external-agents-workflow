@@ -1,6 +1,6 @@
 # external-agents-workflow
 
-Skill de agente (Markdown puro) que descreve um workflow para delegar tarefas de código a CLIs de agentes externos, supervisionados por um tech lead (Haiku por padrão).
+Skill de agente (Markdown puro) que descreve um workflow para delegar tarefas de código a CLIs de agentes externos, supervisionados por um tech lead (Haiku como base; sem pin de lead, Sonnet/Opus entram pelos degraus de complexidade).
 Cobre triagem por complexidade, pins independentes de lead/executor, cadeia de ping, comandos por CLI, regras de parada, fallback e registro de avaliações.
 
 ## Instalação (Claude Code)
@@ -33,7 +33,7 @@ Não há diretórios assumidos aqui. A skill é Markdown puro:
 ## Pré-requisitos
 - Obrigatórios: um host com subagentes (Claude Code é o padrão), `git`.
 - Opcional: `gh`.
-- CLIs executores (todos opcionais; sem nenhum, o workflow cai no fallback com o modelo leve do host, Claude Haiku por padrão):
+- CLIs executores (todos opcionais; sem nenhum, o workflow cai no fallback com o modelo leve do host, Claude Haiku como base e Sonnet/Opus conforme a complexidade, sem pin de lead):
 
 | Produto | Verificação |
 |---|---|
@@ -51,4 +51,4 @@ Peça ao agente: "use a skill external-agents-workflow para delegar <tarefa>".
 A pasta `~/.claude/agent-evals/` é criada na primeira avaliação.
 
 ## Aviso
-Ids de modelo citados na skill são só exemplos ilustrativos e perecíveis, não recomendação nem ranking. Descubra os seus com `cmd --list-models`, `gh copilot -- --help`, `agy models`, `opencode models`. Com pin de executor, use exatamente o id fixado que o host lista (lead e executor são independentes; pin só de lead não bloqueia a distribuição/fallback do executor; pin indisponível é blocker); sem pin, vale o padrão Haiku/Claude e a escolha por complexidade.
+Ids de modelo citados na skill são só exemplos ilustrativos e perecíveis, não recomendação nem ranking. Descubra os seus em fontes separadas: lead na listagem do host; executor no CLI do executor (`cmd --list-models`, `gh copilot -- --help`, `agy models`, `opencode models`) — a lista do executor não confirma disponibilidade do lead. Com pin de executor, use exatamente o id fixado que o CLI do executor lista (lead e executor são independentes; pin só de lead não bloqueia a distribuição/fallback do executor; pin indisponível é blocker); sem pin de executor, vale a distribuição/fallback. Sem pin de lead, Haiku é a base e Sonnet/Opus entram pelos degraus de complexidade.
