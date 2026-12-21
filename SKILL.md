@@ -18,18 +18,18 @@ description: Use quando uma tarefa de código/pesquisa/review com escopo fechado
 
 ## Cadeia de ping (antes de lançar)
 Testar o executor com ping curto, sempre limitado por `timeout 30` (ou equivalente do host), e lançar a tarefa no primeiro que responder. Pré-requisito: existir `timeout` ou equivalente; sem ele, não rodar ping sem limite: identificar o blocker e parar. Ping só conta como sucesso com exit 0 E resposta não vazia batendo com o esperado (`ok` para `reply ok`). Exit 0 com saída ausente, vazia ou errada é falha; timeout (exit 124) também. Sem pin de executor, a ordem é sua escolha (ex.: Copilot, Command Code, Agy, Codex, opencode, Hermes). Com executor fixado, pingar só ele; se falhar, ver "Roteamento fixado". Nenhum respondeu (sem pin de executor): parar, não relançar em loop, aplicar fallback.
-- Copilot: `timeout 30 gh copilot -p "reply ok" -s`
-- Command Code: `timeout 30 cmd -p "reply ok" -m <model> --yolo --no-session --skip-onboarding`
-- Codex: `timeout 30 codex exec --skip-git-repo-check "reply ok"`
-- Agy: `timeout 30 agy --model <model> --dangerously-skip-permissions --print "reply ok"`
+- Copilot: `timeout 30 gh copilot -p "reply ok" -s --model <model> < /dev/null`
+- Command Code: `timeout 30 cmd -p "reply ok" -m <model> --yolo --no-session --skip-onboarding < /dev/null`
+- Codex: `timeout 30 codex exec -m <model> --skip-git-repo-check "reply ok" < /dev/null`
+- Agy: `timeout 30 agy --model <model> --dangerously-skip-permissions --print "reply ok" < /dev/null`
 - opencode: `timeout 30 opencode run --auto -m <model> "reply ok" < /dev/null`
-- Hermes: `timeout 30 hermes -z "reply ok" -m <model> --provider <provider> --yolo --in <dir>`
+- Hermes: `timeout 30 hermes -z "reply ok" -m <model> --provider <provider> --yolo --in <dir> < /dev/null`
 Cota pode ser por modelo (só vale com executor sem pin): erro de cota num modelo não derruba o CLI inteiro; teste outro modelo do mesmo CLI antes de trocar. Com executor fixado, não trocar de modelo no mesmo CLI: reportar blocker (ver "Roteamento fixado").
 
 ## Roteamento fixado (pin)
 Pins são independentes: o usuário pode fixar só o lead, só o executor, ou os dois. Só o papel fixado vence rodízio, distribuição e fallback; o papel sem pin segue o padrão, a distribuição e o fallback normais (pin só de lead NÃO bloqueia o fallback do executor). Heurísticas de custo, modelo e effort (ver Comandos) valem só para papel sem pin; nunca sobrepõem um pin. Descobrir o id exato na fonte de cada papel: lead na listagem de modelos do host (`list_agent_models` ou equivalente); executor na listagem do próprio CLI do executor (`opencode models`, `agy models`, `cmd --list-models`, `gh copilot -- --help`; nos demais, a config ou o `--help` do CLI). A lista do executor NÃO confirma disponibilidade do lead. Nunca chutar id nem "parente próximo".
 - Lead fixado: antes de despachar, confirmar que o host lista o modelo (ex.: `list_agent_models` ou equivalente). O Agent tech lead roda com o modelo fixado; host não oferece: blocker, não substituir. Sem pin de lead, Haiku é a base e Sonnet/Opus entram pelos degraus de complexidade (ver Triagem).
-- Executor fixado: pin = CLI + modelo (e provedor quando esse CLI exigir). Rodar exatamente o fixado, com as flags confirmadas no `--help` do CLI. Pin parcial (só CLI, só modelo): resolver apenas o campo faltante a partir da config/listagem desse CLI fixado; nunca trocar em silêncio um campo já especificado.
+- Executor fixado: pin = CLI + modelo (e provedor quando esse CLI exigir). Rodar exatamente o fixado, com as flags confirmadas no `--help` do CLI. Pin parcial (só CLI, só modelo, ou sem provedor quando o CLI exigir): inferir apenas o campo faltante a partir da config/listagem desse CLI fixado, e só quando o valor configurado/listado for inequívoco; havendo ambiguidade, reportar blocker. Campos já especificados ficam exatos; nunca trocar em silêncio.
 - Pin indisponível (id não listado, ping falhou, cota): reportar blocker e parar. Nunca trocar automaticamente o modelo/executor fixado, não relançar em loop e não cair para Claude/outro modelo sem o usuário pedir.
 - Exemplo ilustrativo (não prescreve ids): usuário fixa lead Luna e executor opencode SubQ. Descobrir os ids reais nas fontes separadas (`list_agent_models` para o lead, `opencode models` para o executor), rodar exatamente esses e não trocar sem pedido. Nenhum id é prescrito aqui e não há fallback automático entre provedores; a lista muda com o host.
 
@@ -84,7 +84,7 @@ Só o que foi pedido: não acrescentar condições extras ao repasse. Instruçã
 - Com pin só de lead (executor sem pin): a distribuição e o fallback do executor continuam valendo normalmente; o pin de lead não os bloqueia, e o fallback final preserva o lead fixado (ver abaixo).
 - Com pin de executor: indisponibilidade vira blocker (ver "Roteamento fixado"); não aplicar o fallback para Claude abaixo sem autorização do usuário.
 - Executor que passou do escopo: avaliar cada mudança, manter o que faz sentido, reverter só o excedente.
-- Sem pin de executor, todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude. Com pin de lead, o fallback roda sob esse lead exato; sem pin de lead, vale o degrau de complexidade (Alta = Sonnet, Média/Baixa = Haiku). Host sem Claude: equivalente do host, registrado no relatório.
+- Sem pin de executor, todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude. Com pin de lead, o fallback roda sob esse lead exato; sem pin de lead, vale o degrau de complexidade (ver Triagem). Host sem Claude: equivalente do host, registrado no relatório.
 - Agent já rodando não é parado para reroteamento.
 
 ## Avaliação (evals.jsonl)
