@@ -31,7 +31,7 @@ Não há diretórios assumidos aqui. A skill é Markdown puro:
 - Senão, referencie ou cole o conteúdo de `SKILL.md` no arquivo de instruções do cliente (AGENTS.md, GEMINI.md ou equivalente).
 
 ## Pré-requisitos
-- Obrigatórios: um host com subagentes (Claude Code é o padrão), `git`.
+- Obrigatórios: um host com subagentes (Claude Code é o padrão), `git` e `timeout` (ou equivalente do host) para os pings; sem ele, não rodar ping sem limite: identificar o blocker.
 - Opcional: `gh`.
 - CLIs executores (todos opcionais; sem nenhum, o workflow cai no fallback com o modelo leve do host, Claude Haiku como base e Sonnet/Opus conforme a complexidade, sem pin de lead):
 

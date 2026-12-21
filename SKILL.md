@@ -11,13 +11,13 @@ description: Use quando uma tarefa de código/pesquisa/review com escopo fechado
 
 ## Triagem
 1. Dimensionar em 5 níveis (Baixa, Média, Alta, Avançada, Muito Avançada), cada um com sub-nível baixa/média/alta (15 degraus).
-2. Quebrar em tarefas independentes; arquivos disjuntos rodam em paralelo (um Agent por ponto).
+2. Quebrar em tarefas independentes; rodar em paralelo (um Agent por ponto) só com ownership disjunto de verdade, incluindo arquivos compartilhados/gerados, lockfiles e saídas de build. Tarefa que toca qualquer saída compartilhada/gerada: serializar.
 3. Tarefa que exige MCP ou contexto da sessão (browser, tracker, memória): Agent normal do host (Claude por padrão), não executor externo.
 4. Modelo do tech lead e fallback por nível, quando NÃO há pin de lead: Haiku = Baixa e Média; Sonnet = Alta; Opus = Avançada e Muito Avançada baixa/média. Sub-nível alto que tende ao próximo nível sobe um modelo; fora disso, o menor que dá conta. Host sem esses modelos: usar o equivalente disponível e registrar no relatório.
 5. Distribuir executores de forma igual entre os disponíveis e variar a complexidade; descobrir quem rende melhor medindo com as suas próprias avaliações (evals).
 
 ## Cadeia de ping (antes de lançar)
-Testar o executor com ping curto, sempre limitado por `timeout 30` (ou equivalente do host), e lançar a tarefa no primeiro que responder. Ping só conta como sucesso com exit 0 E resposta não vazia batendo com o esperado (`ok` para `reply ok`). Exit 0 com saída ausente, vazia ou errada é falha; timeout (exit 124) também. Sem pin de executor, a ordem é sua escolha (ex.: Copilot, Command Code, Agy, Codex, opencode, Hermes). Com executor fixado, pingar só ele; se falhar, ver "Roteamento fixado". Nenhum respondeu (sem pin de executor): parar, não relançar em loop, aplicar fallback.
+Testar o executor com ping curto, sempre limitado por `timeout 30` (ou equivalente do host), e lançar a tarefa no primeiro que responder. Pré-requisito: existir `timeout` ou equivalente; sem ele, não rodar ping sem limite: identificar o blocker e parar. Ping só conta como sucesso com exit 0 E resposta não vazia batendo com o esperado (`ok` para `reply ok`). Exit 0 com saída ausente, vazia ou errada é falha; timeout (exit 124) também. Sem pin de executor, a ordem é sua escolha (ex.: Copilot, Command Code, Agy, Codex, opencode, Hermes). Com executor fixado, pingar só ele; se falhar, ver "Roteamento fixado". Nenhum respondeu (sem pin de executor): parar, não relançar em loop, aplicar fallback.
 - Copilot: `timeout 30 gh copilot -p "reply ok" -s`
 - Command Code: `timeout 30 cmd -p "reply ok" -m <model> --yolo --no-session --skip-onboarding`
 - Codex: `timeout 30 codex exec --skip-git-repo-check "reply ok"`
@@ -27,11 +27,11 @@ Testar o executor com ping curto, sempre limitado por `timeout 30` (ou equivalen
 Cota pode ser por modelo (só vale com executor sem pin): erro de cota num modelo não derruba o CLI inteiro; teste outro modelo do mesmo CLI antes de trocar. Com executor fixado, não trocar de modelo no mesmo CLI: reportar blocker (ver "Roteamento fixado").
 
 ## Roteamento fixado (pin)
-Pins são independentes: o usuário pode fixar só o lead, só o executor, ou os dois. Só o papel fixado vence rodízio, distribuição e fallback; o papel sem pin segue o padrão, a distribuição e o fallback normais (pin só de lead NÃO bloqueia o fallback do executor). Descobrir o id exato na fonte de cada papel: lead na listagem de modelos do host (`list_agent_models` ou equivalente); executor na listagem do próprio CLI do executor (`opencode models`, `agy models`, `cmd --list-models`, `gh copilot -- --help`; nos demais, a config ou o `--help` do CLI). A lista do executor NÃO confirma disponibilidade do lead. Nunca chutar id nem "parente próximo".
+Pins são independentes: o usuário pode fixar só o lead, só o executor, ou os dois. Só o papel fixado vence rodízio, distribuição e fallback; o papel sem pin segue o padrão, a distribuição e o fallback normais (pin só de lead NÃO bloqueia o fallback do executor). Heurísticas de custo, modelo e effort (ver Comandos) valem só para papel sem pin; nunca sobrepõem um pin. Descobrir o id exato na fonte de cada papel: lead na listagem de modelos do host (`list_agent_models` ou equivalente); executor na listagem do próprio CLI do executor (`opencode models`, `agy models`, `cmd --list-models`, `gh copilot -- --help`; nos demais, a config ou o `--help` do CLI). A lista do executor NÃO confirma disponibilidade do lead. Nunca chutar id nem "parente próximo".
 - Lead fixado: antes de despachar, confirmar que o host lista o modelo (ex.: `list_agent_models` ou equivalente). O Agent tech lead roda com o modelo fixado; host não oferece: blocker, não substituir. Sem pin de lead, Haiku é a base e Sonnet/Opus entram pelos degraus de complexidade (ver Triagem).
-- Executor fixado: rodar exatamente o CLI/modelo fixado, com as flags confirmadas no `--help` do CLI do executor fixado.
+- Executor fixado: pin = CLI + modelo (e provedor quando esse CLI exigir). Rodar exatamente o fixado, com as flags confirmadas no `--help` do CLI. Pin parcial (só CLI, só modelo): resolver apenas o campo faltante a partir da config/listagem desse CLI fixado; nunca trocar em silêncio um campo já especificado.
 - Pin indisponível (id não listado, ping falhou, cota): reportar blocker e parar. Nunca trocar automaticamente o modelo/executor fixado, não relançar em loop e não cair para Claude/outro modelo sem o usuário pedir.
-- Exemplo ilustrativo (nomes fictícios, não ids prescritos): usuário fixa lead Luna e executor opencode SubQ. Descobrir os ids reais nas fontes separadas (`list_agent_models` para o lead, `opencode models` para o executor), rodar exatamente esses e não trocar sem pedido. Nenhum id é prescrito aqui e não há fallback automático entre provedores; a lista muda com o host.
+- Exemplo ilustrativo (não prescreve ids): usuário fixa lead Luna e executor opencode SubQ. Descobrir os ids reais nas fontes separadas (`list_agent_models` para o lead, `opencode models` para o executor), rodar exatamente esses e não trocar sem pedido. Nenhum id é prescrito aqui e não há fallback automático entre provedores; a lista muda com o host.
 
 ## Comandos (cwd no projeto; stdin fechado; log em arquivo)
 Placeholders: `<dir>` projeto, `<log>` arquivo de log, `<model>` id (descobrir, não chutar; ex.: ver exemplos abaixo), `<prompt>` texto curto ou caminho de um spec.md.
@@ -59,7 +59,7 @@ Ressalva: flags mudam entre versões; confirmar com `--help` no primeiro uso e c
 ## Agent vs Workflow
 - Um tech lead, tarefa curta: Agent em background.
 - 2+ tech leads, tarefa complexa/demorada: Workflow com um `agent()` por tech lead, em paralelo, quando o host tem Workflow.
-- Host sem Workflow: usar o despacho paralelo nativo do host (ex.: vários subagentes/tarefas em paralelo), um por tech lead, com arquivos disjuntos por executor. A separação de arquivos é o que evita conflito.
+- Host sem Workflow: usar o despacho paralelo nativo do host (ex.: vários subagentes/tarefas em paralelo), um por tech lead, com ownership disjunto por executor: arquivos comuns, compartilhados/gerados, lockfiles e saídas de build entram na conta. Separação de arquivos comuns não garante ausência de conflito; tarefa que toca qualquer saída compartilhada/gerada serializa.
 - Dentro de Workflow (ou do despacho paralelo) o prompt do tech lead DEVE mandar rodar o executor em FOREGROUND bloqueante (com `timeout` generoso, sem `&` nem `run_in_background`) e só retornar depois que o processo sair e o resultado for conferido. Executor que exige background (Agy/Hermes): o tech lead espera em loop até o processo sair. Senão o tech lead retorna antes e o processo morre junto.
 - Agente em background: esperar o retorno final; não consultar status a cada notificação.
 
@@ -70,7 +70,7 @@ TAREFA (literal): <pedido original>
 CRITÉRIOS DE PRONTO: <lista verificável>
 PATHS: <arquivos que pode tocar> | NÃO TOCAR: <lista>
 RESTRIÇÕES DO REPO: <regras do projeto; repassar também ao executor>
-LEAD: <modelo do tech lead: Haiku padrão ou o pin do usuário>
+LEAD: <tech lead: com pin, o modelo exato fixado; sem pin, o degrau de complexidade (ver Triagem)>
 EXECUTOR: <comando exato com <dir>/<log>/<model>> (rodar ping antes; com pin, só o id fixado; sem pin, ordem de fallback: ...)
 PROCESSO: rodar o executor, conferir git diff + typecheck/lint/testes + requisito original;
 se faltar, reenviar correção ao executor (máx. 2 rodadas); regra de parada acima.
@@ -81,10 +81,10 @@ Só o que foi pedido: não acrescentar condições extras ao repasse. Instruçã
 
 ## Fallback
 - Sem pin de executor: sempre tentar os executores externos primeiro, inclusive em correção pós-review pequena.
-- Com pin só de lead (executor sem pin): a distribuição e o fallback do executor continuam valendo normalmente; o pin de lead não os bloqueia.
+- Com pin só de lead (executor sem pin): a distribuição e o fallback do executor continuam valendo normalmente; o pin de lead não os bloqueia, e o fallback final preserva o lead fixado (ver abaixo).
 - Com pin de executor: indisponibilidade vira blocker (ver "Roteamento fixado"); não aplicar o fallback para Claude abaixo sem autorização do usuário.
 - Executor que passou do escopo: avaliar cada mudança, manter o que faz sentido, reverter só o excedente.
-- Sem pin de executor, todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude do menor modelo que dá conta (Alta = Sonnet, Média/Baixa = Haiku). Host sem Claude: equivalente do host, registrado no relatório.
+- Sem pin de executor, todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude. Com pin de lead, o fallback roda sob esse lead exato; sem pin de lead, vale o degrau de complexidade (Alta = Sonnet, Média/Baixa = Haiku). Host sem Claude: equivalente do host, registrado no relatório.
 - Agent já rodando não é parado para reroteamento.
 
 ## Avaliação (evals.jsonl)
