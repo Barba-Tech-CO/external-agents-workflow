@@ -1,30 +1,37 @@
 ---
 name: external-agents-workflow
-description: Use quando uma tarefa de código/pesquisa/review com escopo fechado puder ser delegada a CLIs de agentes externos (Copilot, Command Code, Codex, Agy, opencode, Hermes) supervisionados por um Haiku tech lead, em vez de gastar modelos Claude maiores.
+description: Use quando uma tarefa de código/pesquisa/review com escopo fechado puder ser delegada a CLIs de agentes externos (Copilot, Command Code, Codex, Agy, opencode, Hermes) supervisionados por um tech lead (Haiku por padrão), em vez de gastar os modelos maiores do host.
 ---
 # Workflow de agentes externos
 
 ## Papéis
 - Orquestrador (sessão principal): triagem, despacho, conferência final (testes, typecheck, diff) e relato. Não edita código em massa.
 - Executor externo: CLI de outro provedor que faz a tarefa (lista abaixo).
-- Haiku tech lead: Agent `model: "haiku"` que roda o executor, confere o resultado contra o pedido, reenvia correção (máx. 2 rodadas) e devolve veredito. Nunca despachar o executor direto, sempre via tech lead.
+- Tech lead (lead): agente que roda o executor, confere o resultado contra o pedido, reenvia correção (máx. 2 rodadas) e devolve veredito. Nunca despachar o executor direto, sempre via tech lead. Padrão: Agent `model: "haiku"`. Se o usuário fixar outro lead compatível com o host, o pin vence o padrão (ver "Roteamento fixado").
 
 ## Triagem
 1. Dimensionar em 5 níveis (Baixa, Média, Alta, Avançada, Muito Avançada), cada um com sub-nível baixa/média/alta (15 degraus).
 2. Quebrar em tarefas independentes; arquivos disjuntos rodam em paralelo (um Agent por ponto).
-3. Tarefa que exige MCP ou contexto da sessão (browser, tracker, memória): Agent Claude normal, não executor externo.
-4. Modelo Claude por nível (tech lead e fallback): Haiku = Baixa e Média; Sonnet = Alta; Opus = Avançada e Muito Avançada baixa/média. Sub-nível alto que tende ao próximo nível sobe um modelo; fora disso, o menor que dá conta.
+3. Tarefa que exige MCP ou contexto da sessão (browser, tracker, memória): Agent normal do host (Claude por padrão), não executor externo.
+4. Modelo do tech lead e fallback por nível, quando NÃO há pin: Haiku = Baixa e Média; Sonnet = Alta; Opus = Avançada e Muito Avançada baixa/média. Sub-nível alto que tende ao próximo nível sobe um modelo; fora disso, o menor que dá conta. Host sem esses modelos: usar o equivalente disponível e registrar no relatório.
 5. Distribuir executores de forma igual entre os disponíveis e variar a complexidade; descobrir quem rende melhor medindo com as suas próprias avaliações (evals).
 
 ## Cadeia de ping (antes de lançar)
-Testar o executor com ping curto e lançar a tarefa no primeiro que responder. Ordem é sua escolha (ex.: Copilot, Command Code, Agy, Codex, opencode, Hermes). Nenhum respondeu: parar, não relançar em loop, aplicar fallback.
+Testar o executor com ping curto e lançar a tarefa no primeiro que responder. Ping só conta como sucesso com exit 0 E resposta não vazia batendo com o esperado (`ok` para `reply ok`). Exit 0 com saída ausente, vazia ou errada é falha. Sem pin, a ordem é sua escolha (ex.: Copilot, Command Code, Agy, Codex, opencode, Hermes). Com executor fixado, pingar só ele; se falhar, ver "Roteamento fixado". Nenhum respondeu (sem pin): parar, não relançar em loop, aplicar fallback.
 - Copilot: `gh copilot -p "reply ok" -s`
 - Command Code: `cmd -p "reply ok" -m <model> --yolo --no-session --skip-onboarding`
 - Codex: `codex exec --skip-git-repo-check "reply ok"`
 - Agy: `agy --model <model> --dangerously-skip-permissions --print "reply ok"`
-- opencode: `opencode run --auto -m <model> "reply ok"`
+- opencode: `opencode run --auto -m <model> "reply ok" < /dev/null`
 - Hermes: `hermes -z "reply ok" -m <model> --provider <provider> --yolo --in <dir>`
 Cota pode ser por modelo: erro de cota num modelo não derruba o CLI inteiro; teste outro modelo do mesmo CLI antes de trocar.
+
+## Roteamento fixado (pin)
+Pins são independentes: o usuário pode fixar só o lead, só o executor, ou os dois. Só o papel fixado vence rodízio, distribuição e fallback; o papel sem pin segue o padrão, a distribuição e o fallback normais (pin só de lead NÃO bloqueia o fallback do executor). Descobrir o id exato no CLI do host (`opencode models`, `agy models`, `cmd --list-models`, `gh copilot -- --help`; nos demais, a config ou o `--help` do CLI); nunca chutar id nem "parente próximo".
+- Lead fixado: antes de despachar, confirmar que o host lista o modelo (ex.: `list_agent_models` ou equivalente). O Agent tech lead roda com o modelo fixado; host não oferece: blocker, não substituir. Sem pin, o padrão é Haiku/Claude (ver Triagem).
+- Executor fixado: rodar exatamente o CLI/modelo fixado, com as flags confirmadas no `--help` do host.
+- Pin indisponível (id não listado, ping falhou, cota): reportar blocker e parar. Nunca trocar automaticamente o modelo/executor fixado, não relançar em loop e não cair para Claude/outro modelo sem o usuário pedir.
+- Exemplo ilustrativo: usuário fixa lead Luna e executor opencode SubQ. Descobrir os ids no host atual (`list_agent_models` para o lead, `opencode models` para o executor), rodar exatamente esses e não trocar sem pedido. Nenhum id é prescrito aqui; a lista muda com o host.
 
 ## Comandos (cwd no projeto; stdin fechado; log em arquivo)
 Placeholders: `<dir>` projeto, `<log>` arquivo de log, `<model>` id (descobrir, não chutar; ex.: ver exemplos abaixo), `<prompt>` texto curto ou caminho de um spec.md.
@@ -51,8 +58,9 @@ Ressalva: flags mudam entre versões; confirmar com `--help` no primeiro uso e c
 
 ## Agent vs Workflow
 - Um tech lead, tarefa curta: Agent em background.
-- 2+ tech leads, tarefa complexa/demorada: Workflow com um `agent()` por tech lead, em paralelo.
-- Dentro de Workflow o prompt do Haiku DEVE mandar rodar o executor em FOREGROUND bloqueante (com `timeout` generoso, sem `&` nem `run_in_background`) e só retornar depois que o processo sair e o resultado for conferido. Executor que exige background (Agy/Hermes): o Haiku espera em loop até o processo sair. Senão o Haiku retorna antes e o processo morre junto.
+- 2+ tech leads, tarefa complexa/demorada: Workflow com um `agent()` por tech lead, em paralelo, quando o host tem Workflow.
+- Host sem Workflow: usar o despacho paralelo nativo do host (ex.: vários subagentes/tarefas em paralelo), um por tech lead, com arquivos disjuntos por executor. A separação de arquivos é o que evita conflito.
+- Dentro de Workflow (ou do despacho paralelo) o prompt do tech lead DEVE mandar rodar o executor em FOREGROUND bloqueante (com `timeout` generoso, sem `&` nem `run_in_background`) e só retornar depois que o processo sair e o resultado for conferido. Executor que exige background (Agy/Hermes): o tech lead espera em loop até o processo sair. Senão o tech lead retorna antes e o processo morre junto.
 - Agente em background: esperar o retorno final; não consultar status a cada notificação.
 
 ## Template do prompt do tech lead
@@ -62,7 +70,8 @@ TAREFA (literal): <pedido original>
 CRITÉRIOS DE PRONTO: <lista verificável>
 PATHS: <arquivos que pode tocar> | NÃO TOCAR: <lista>
 RESTRIÇÕES DO REPO: <regras do projeto; repassar também ao executor>
-EXECUTOR: <comando exato com <dir>/<log>/<model>> (rodar ping antes; ordem de fallback: ...)
+LEAD: <modelo do tech lead: Haiku padrão ou o pin do usuário>
+EXECUTOR: <comando exato com <dir>/<log>/<model>> (rodar ping antes; com pin, só o id fixado; sem pin, ordem de fallback: ...)
 PROCESSO: rodar o executor, conferir git diff + typecheck/lint/testes + requisito original;
 se faltar, reenviar correção ao executor (máx. 2 rodadas); regra de parada acima.
 RETORNO: veredito, nota 0-10 do executor, feedback em 1-2 frases, modelo/effort usado,
@@ -71,10 +80,12 @@ rodadas, paths alterados, executores que falharam o ping.
 Só o que foi pedido: não acrescentar condições extras ao repasse. Instrução longa vai num `spec.md` temporário em `<projeto>/.claude/tmp/<tarefa>/`, apagado após a conferência.
 
 ## Fallback
-- Sempre tentar os executores externos primeiro, inclusive em correção pós-review pequena.
+- Sem pin: sempre tentar os executores externos primeiro, inclusive em correção pós-review pequena.
+- Com pin só de lead (executor sem pin): a distribuição e o fallback do executor continuam valendo normalmente; o pin de lead não os bloqueia.
+- Com pin de executor: indisponibilidade vira blocker (ver "Roteamento fixado"); não aplicar o fallback para Claude abaixo sem autorização do usuário.
 - Executor que passou do escopo: avaliar cada mudança, manter o que faz sentido, reverter só o excedente.
-- Todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude do menor modelo que dá conta (Alta = Sonnet, Média/Baixa = Haiku).
-- Agent Claude já rodando não é parado para reroteamento.
+- Sem pin, todos os externos fora (cota, ping falhou, travou): NÃO esperar reset; ir direto para Agent Claude do menor modelo que dá conta (Alta = Sonnet, Média/Baixa = Haiku). Host sem Claude: equivalente do host, registrado no relatório.
+- Agent já rodando não é parado para reroteamento.
 
 ## Avaliação (evals.jsonl)
 Ao receber o retorno, anexar UMA linha JSON por tarefa por executor em `~/.claude/agent-evals/evals.jsonl` (criar a pasta se faltar):
